@@ -110,10 +110,17 @@ private void addEvent() {
 
         String adminName = CurrentUser.getName();
 
-        EventFile.addEvent(
-                name, date, time, location,
-                seats, adminName
-        );
+        
+String request = "ADD_EVENT|" + name + "|" + date
+        + "|" + time + "|" + location
+        + "|" + seats + "|" + adminName;
+
+String response = Client.sendRequest(request);
+
+if (!response.equals("SUCCESS")) {
+    throw new java.io.IOException("Could not add event");
+}
+
 
         JOptionPane.showMessageDialog(
                 this,

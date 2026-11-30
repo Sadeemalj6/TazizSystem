@@ -1,130 +1,200 @@
+
 package taziz;
 
-import java.io.File;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.util.ArrayList;
 import java.util.List;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.ResultSet;
 
-/**
- * Fixed-length event records stored in events.dat.
- * Layout: ID(long), name(50), date(20), time(20), location(50),
- * total seats(int), available seats(int), admin name(50).
- */
 public final class EventFile {
-    private static final String FILE_NAME = "events.dat";
-    private static final int NAME_LEN = 50;
-    private static final int DATE_LEN = 20;
-    private static final int TIME_LEN = 20;
-    private static final int LOCATION_LEN = 50;
-    private static final int ADMIN_LEN = 50;
-    private static final long RECORD_SIZE =
-            8L + 2L * (NAME_LEN + DATE_LEN + TIME_LEN + LOCATION_LEN)
-            + 4L + 4L + 2L * ADMIN_LEN;
 
-    // Offset of availableSeats inside each record:
-    private static final long AVAILABLE_SEATS_OFFSET =
-            8L + 2L * (NAME_LEN + DATE_LEN + TIME_LEN + LOCATION_LEN) + 4L;
-
-    private EventFile() {}
-
-    private static RandomAccessFile open() throws IOException {
-        return new RandomAccessFile(new File(FILE_NAME), "rw");
+    private EventFile() {
     }
 
-    private static void writeEvent(RandomAccessFile file, Event event) throws IOException {
-        file.writeLong(event.getId());
-        FixedRecordIO.writeFixedString(file, event.getName(), NAME_LEN);
-        FixedRecordIO.writeFixedString(file, event.getDate(), DATE_LEN);
-        FixedRecordIO.writeFixedString(file, event.getTime(), TIME_LEN);
-        FixedRecordIO.writeFixedString(file, event.getLocation(), LOCATION_LEN);
-        file.writeInt(event.getTotalSeats());
-        file.writeInt(event.getAvailableSeats());
-        FixedRecordIO.writeFixedString(file, event.getAdminName(), ADMIN_LEN);
+    // Generate the next event ID
+    private static long getNextId() throws SQLException {
+
+        String sql = "SELECT MAX(id) FROM Events";
+
+        try (Connection conn = DatabaseConnection.connect();
+             Statement stat = conn.createStatement();
+             ResultSet rs = stat.executeQuery(sql)) {
+
+            if (rs.next()) {
+                return rs.getLong(1) + 1;
+            }
+        }
+
+        return 1;
     }
 
-    private static Event readEvent(RandomAccessFile file) throws IOException {
-        long id = file.readLong();
-        String name = FixedRecordIO.readFixedString(file, NAME_LEN);
-        String date = FixedRecordIO.readFixedString(file, DATE_LEN);
-        String time = FixedRecordIO.readFixedString(file, TIME_LEN);
-        String location = FixedRecordIO.readFixedString(file, LOCATION_LEN);
-        int totalSeats = file.readInt();
-        int availableSeats = file.readInt();
-        String adminName = FixedRecordIO.readFixedString(file, ADMIN_LEN);
-        return new Event(id, name, date, time, location, totalSeats, availableSeats, adminName);
-    }
-
-    public static synchronized Event addEvent(String name, String date, String time,
-                                              String location, int seats, String adminName)
+    // Add a new event
+    public static synchronized Event addEvent(String name, String date,
+            String time, String location, int seats, String adminName)
             throws IOException {
-        if (seats <= 0) throw new IllegalArgumentException("Seats must be greater than zero.");
-        try (RandomAccessFile file = open()) {
-            long id = file.length() / RECORD_SIZE + 1;
-            Event event = new Event(id, name, date, time, location, seats, seats, adminName);
-            file.seek(file.length());
-            writeEvent(file, event);
+
+        if (seats <= 0) {
+            throw new IllegalArgumentException(
+                    "Seats must be greater than zero.");
+        }
+
+        try {
+            long id = getNextId();
+
+            Event event = new Event(id, name, date, time,
+                    location, seats, seats, adminName);
+
+            saveToDatabase(event);
+
             return event;
+
+        } catch (SQLException ex) {
+            throw new IOException(ex.getMessage(), ex);
         }
     }
 
-    public static synchronized List<Event> getAllEvents() throws IOException {
-        List<Event> events = new ArrayList<>();
-        try (RandomAccessFile file = open()) {
-            long validLength = file.length() - (file.length() % RECORD_SIZE);
-            for (long offset = 0; offset < validLength; offset += RECORD_SIZE) {
-                file.seek(offset);
-                events.add(readEvent(file));
-            }
+    // Get all events
+    public static synchronized List<Event> getAllEvents()
+            throws IOException {
+
+        try {
+            return getAllEventsFromDatabase();
+
+        } catch (SQLException ex) {
+            throw new IOException(ex.getMessage(), ex);
         }
-        return events;
     }
 
-    public static synchronized Event getEvent(long eventId) throws IOException {
-        try (RandomAccessFile file = open()) {
-            long validLength = file.length() - (file.length() % RECORD_SIZE);
-            for (long offset = 0; offset < validLength; offset += RECORD_SIZE) {
-                file.seek(offset);
-                Event event = readEvent(file);
-                if (event.getId() == eventId) return event;
+    // Get a specific event by ID
+    public static synchronized Event getEvent(long eventId)
+            throws IOException {
+
+        String sql = "SELECT * FROM Events WHERE id = ?";
+
+        try (Connection conn = DatabaseConnection.connect();
+             PreparedStatement stat = conn.prepareStatement(sql)) {
+
+            stat.setLong(1, eventId);
+
+            try (ResultSet rs = stat.executeQuery()) {
+
+                if (rs.next()) {
+                    return new Event(
+                            rs.getLong("id"),
+                            rs.getString("name"),
+                            rs.getString("date"),
+                            rs.getString("time"),
+                            rs.getString("location"),
+                            rs.getInt("totalSeats"),
+                            rs.getInt("availableSeats"),
+                            rs.getString("adminName")
+                    );
+                }
             }
+
+        } catch (SQLException ex) {
+            throw new IOException(ex.getMessage(), ex);
         }
+
         return null;
     }
 
-    /** Uses seek() to update only the available-seat integer in the matching record. */
-    public static synchronized boolean reserveSeat(long eventId) throws IOException {
-        try (RandomAccessFile file = open()) {
-            long validLength = file.length() - (file.length() % RECORD_SIZE);
-            for (long offset = 0; offset < validLength; offset += RECORD_SIZE) {
-                file.seek(offset);
-                Event event = readEvent(file);
-                if (event.getId() == eventId) {
-                    if (event.getAvailableSeats() <= 0) return false;
-                    file.seek(offset + AVAILABLE_SEATS_OFFSET);
-                    file.writeInt(event.getAvailableSeats() - 1);
-                    return true;
-                }
-            }
+    // Reserve one available seat
+    public static synchronized boolean reserveSeat(long eventId)
+            throws IOException {
+
+        String sql = "UPDATE Events SET availableSeats = availableSeats - 1 "
+                + "WHERE id = ? AND availableSeats > 0";
+
+        try (Connection conn = DatabaseConnection.connect();
+             PreparedStatement stat = conn.prepareStatement(sql)) {
+
+            stat.setLong(1, eventId);
+
+            int rows = stat.executeUpdate();
+
+            return rows > 0;
+
+        } catch (SQLException ex) {
+            throw new IOException(ex.getMessage(), ex);
         }
-        return false;
     }
 
-    /** Restores one seat if writing the confirmation fails after a reservation. */
-    public static synchronized void restoreSeat(long eventId) throws IOException {
-        try (RandomAccessFile file = open()) {
-            long validLength = file.length() - (file.length() % RECORD_SIZE);
-            for (long offset = 0; offset < validLength; offset += RECORD_SIZE) {
-                file.seek(offset);
-                Event event = readEvent(file);
-                if (event.getId() == eventId) {
-                    if (event.getAvailableSeats() < event.getTotalSeats()) {
-                        file.seek(offset + AVAILABLE_SEATS_OFFSET);
-                        file.writeInt(event.getAvailableSeats() + 1);
-                    }
-                    return;
-                }
+    // Restore one seat when needed
+    public static synchronized void restoreSeat(long eventId)
+            throws IOException {
+
+        String sql = "UPDATE Events SET availableSeats = availableSeats + 1 "
+                + "WHERE id = ? AND availableSeats < totalSeats";
+
+        try (Connection conn = DatabaseConnection.connect();
+             PreparedStatement stat = conn.prepareStatement(sql)) {
+
+            stat.setLong(1, eventId);
+
+            stat.executeUpdate();
+
+        } catch (SQLException ex) {
+            throw new IOException(ex.getMessage(), ex);
+        }
+    }
+
+    // Save an event to the database
+    private static void saveToDatabase(Event event)
+            throws SQLException {
+
+        String sql = "INSERT INTO Events "
+                + "(id, name, date, time, location, totalSeats, "
+                + "availableSeats, adminName) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+
+        try (Connection conn = DatabaseConnection.connect();
+             PreparedStatement stat = conn.prepareStatement(sql)) {
+
+            stat.setLong(1, event.getId());
+            stat.setString(2, event.getName());
+            stat.setString(3, event.getDate());
+            stat.setString(4, event.getTime());
+            stat.setString(5, event.getLocation());
+            stat.setInt(6, event.getTotalSeats());
+            stat.setInt(7, event.getAvailableSeats());
+            stat.setString(8, event.getAdminName());
+
+            stat.executeUpdate();
+        }
+    }
+
+    // Read all events from the database
+    public static List<Event> getAllEventsFromDatabase()
+            throws SQLException {
+
+        List<Event> events = new ArrayList<>();
+
+        try (Connection conn = DatabaseConnection.connect();
+             Statement stat = conn.createStatement();
+             ResultSet rs = stat.executeQuery("SELECT * FROM Events")) {
+
+            while (rs.next()) {
+
+                Event event = new Event(
+                        rs.getLong("id"),
+                        rs.getString("name"),
+                        rs.getString("date"),
+                        rs.getString("time"),
+                        rs.getString("location"),
+                        rs.getInt("totalSeats"),
+                        rs.getInt("availableSeats"),
+                        rs.getString("adminName")
+                );
+
+                events.add(event);
             }
         }
+
+        return events;
     }
 }

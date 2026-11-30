@@ -15,7 +15,7 @@ public final class ConfirmationFile {
     private static final String FILE_NAME = "confirmation.txt";
     private ConfirmationFile() {}
 
-    public static void createConfirmation(Account student, Event event) throws IOException {
+   public static void createConfirmation(Account student, Event event) throws IOException  {
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
         try (BufferedWriter writer = new BufferedWriter(new FileWriter(FILE_NAME, true))) {
             writer.write("TAAZIZ - Registration Confirmation");
