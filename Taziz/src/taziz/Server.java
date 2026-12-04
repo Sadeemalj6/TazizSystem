@@ -1,8 +1,3 @@
-/*
- * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
- * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
- */
-
 package taziz;
 
 import java.io.*;
@@ -14,18 +9,15 @@ import java.util.concurrent.Executors;
 
 public class Server {
 
-    // Thread Pool: allows up to 10 clients to be processed concurrently.
     private static final ExecutorService threadPool =
             Executors.newFixedThreadPool(10);
 
     public static void main(String[] args) {
 
-        // Create a server socket on port 8189.
         try (ServerSocket server = new ServerSocket(8189)) {
 
             System.out.println("TAAZIZ Server is running...");
 
-            // Keep accepting new client connections.
             while (true) {
 
                 Socket incoming = server.accept();
@@ -33,7 +25,6 @@ public class Server {
                 System.out.println("Client connected: "
                         + incoming.getRemoteSocketAddress());
 
-                // Assign each client connection to a worker thread.
                 threadPool.execute(() -> handleClient(incoming));
             }
 
@@ -45,7 +36,6 @@ public class Server {
         }
     }
 
-    // Each worker thread handles one client request independently.
     private static void handleClient(Socket incoming) {
 
         try (Socket socket = incoming;
@@ -66,13 +56,11 @@ public class Server {
 
             String[] data = request.split("\\|", -1);
 
-            // Display the request type without logging passwords.
             System.out.println("Request: " + data[0]
                     + " | Thread: " + Thread.currentThread().getName());
 
             String response = processRequest(data);
 
-            // Send the response to the connected client.
             out.println(response);
 
         } catch (IOException e) {
@@ -81,7 +69,6 @@ public class Server {
         }
     }
 
-    // Process the request and return the appropriate response.
     private static String processRequest(String[] data) {
 
         try {
@@ -100,6 +87,30 @@ public class Server {
                         location, seats, adminName);
 
                 return "SUCCESS";
+            }
+
+            // EDIT EVENT
+            else if (data[0].equals("EDIT_EVENT")
+                    && data.length == 7) {
+
+                long eventId = Long.parseLong(data[1]);
+
+                String name = data[2];
+                String date = data[3];
+                String time = data[4];
+                String location = data[5];
+                int totalSeats = Integer.parseInt(data[6]);
+
+                boolean updated = EventFile.updateEvent(
+                        eventId,
+                        name,
+                        date,
+                        time,
+                        location,
+                        totalSeats
+                );
+
+                return updated ? "SUCCESS" : "NOT_FOUND";
             }
 
             // GET ALL EVENTS
@@ -152,7 +163,6 @@ public class Server {
                     return "NOT_FOUND";
                 }
 
-                // Reserve a seat using the synchronized database method.
                 if (!EventFile.reserveSeat(eventId)) {
                     return "NO_SEATS";
                 }
@@ -165,7 +175,6 @@ public class Server {
                         throw new IOException("Event not found");
                     }
 
-                    // Append the registration confirmation safely.
                     ConfirmationFile.createConfirmation(
                             student, updated);
 
@@ -173,7 +182,6 @@ public class Server {
 
                 } catch (IOException e) {
 
-                    // Restore the reserved seat if confirmation fails.
                     EventFile.restoreSeat(eventId);
 
                     return "ERROR";
@@ -206,7 +214,12 @@ public class Server {
                 return "Invalid request";
             }
 
-        } catch (IOException | IllegalArgumentException e) {
+        } catch (IllegalArgumentException e) {
+
+            System.err.println("Invalid request data: " + e.getMessage());
+            return "INVALID_DATA";
+
+        } catch (IOException e) {
 
             System.err.println("Request processing error: "
                     + e.getMessage());
@@ -215,7 +228,6 @@ public class Server {
         }
     }
 
-    // Convert an Event object into text for network transmission.
     private static String eventToString(Event event) {
 
         return event.getId() + "|"
