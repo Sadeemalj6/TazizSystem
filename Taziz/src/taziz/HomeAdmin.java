@@ -41,6 +41,21 @@ public class HomeAdmin extends JFrame {
         contentPanel.add(addEventButton);
         contentPanel.add(Box.createVerticalStrut(15));
 
+        JButton editEventButton = new JButton("Edit an Event");
+        
+        styleButton(editEventButton);
+        
+        editEventButton.setPreferredSize(new Dimension(220, 45));
+        editEventButton.setMaximumSize(new Dimension(220, 45));
+        editEventButton.setAlignmentX(Component.CENTER_ALIGNMENT);
+        
+        contentPanel.add(editEventButton);
+        contentPanel.add(Box.createVerticalStrut(15));
+        
+        editEventButton.addActionListener(e -> {
+            new EditEvent().setVisible(true);
+        });
+
         JButton logoutButton = new JButton("Logout");
         styleButton(logoutButton);
         logoutButton.setPreferredSize(new Dimension(220, 45));
