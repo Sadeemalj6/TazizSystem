@@ -1,6 +1,7 @@
 package taziz;
 
 public class Event {
+
     private final long id;
     private final String name;
     private final String date;
@@ -10,8 +11,16 @@ public class Event {
     private final int availableSeats;
     private final String adminName;
 
-    public Event(long id, String name, String date, String time, String location,
-                 int totalSeats, int availableSeats, String adminName) {
+    public Event(
+            long id,
+            String name,
+            String date,
+            String time,
+            String location,
+            int totalSeats,
+            int availableSeats,
+            String adminName) {
+
         this.id = id;
         this.name = name;
         this.date = date;
@@ -22,12 +31,41 @@ public class Event {
         this.adminName = adminName;
     }
 
-    public long getId() { return id; }
-    public String getName() { return name; }
-    public String getDate() { return date; }
-    public String getTime() { return time; }
-    public String getLocation() { return location; }
-    public int getTotalSeats() { return totalSeats; }
-    public int getAvailableSeats() { return availableSeats; }
-    public String getAdminName() { return adminName; }
+    public long getId() {
+        return id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public String getDate() {
+        return date;
+    }
+
+    public String getTime() {
+        return time;
+    }
+
+    public String getLocation() {
+        return location;
+    }
+
+    public int getTotalSeats() {
+        return totalSeats;
+    }
+
+    public int getAvailableSeats() {
+        return availableSeats;
+    }
+
+    public String getAdminName() {
+        return adminName;
+    }
+
+    // Display event ID and name in JComboBox.
+    @Override
+    public String toString() {
+        return id + " - " + name;
+    }
 }
