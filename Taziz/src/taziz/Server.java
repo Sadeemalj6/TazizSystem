@@ -7,252 +7,215 @@ package taziz;
 
 import java.io.*;
 import java.net.*;
-import java.nio.charset.*;
-import java.util.*;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class Server {
 
+    // Thread Pool: allows up to 10 clients to be processed concurrently.
+    private static final ExecutorService threadPool =
+            Executors.newFixedThreadPool(10);
+
     public static void main(String[] args) {
 
-        // Create a server socket on port 8189
+        // Create a server socket on port 8189.
         try (ServerSocket server = new ServerSocket(8189)) {
 
             System.out.println("TAAZIZ Server is running...");
 
-            // Keep the server running to receive client requests
+            // Keep accepting new client connections.
             while (true) {
 
-                // Accept a client connection and create streams
-                try (Socket incoming = server.accept();
-                     InputStream inStream = incoming.getInputStream();
-                     OutputStream outStream = incoming.getOutputStream();
-                     Scanner in = new Scanner(inStream,
-                             StandardCharsets.UTF_8.name());
-                     PrintWriter out = new PrintWriter(
-                             new OutputStreamWriter(outStream,
-                                     StandardCharsets.UTF_8), true)) {
+                Socket incoming = server.accept();
 
-                    System.out.println("Client connected");
+                System.out.println("Client connected: "
+                        + incoming.getRemoteSocketAddress());
 
-                    // Receive the client request
-                    if (in.hasNextLine()) {
-
-                        String request = in.nextLine();
-
-                        // Split the request into separate fields
-                        String[] data = request.split("\\|", -1);
-
-                        // Display only the request type to avoid logging passwords
-                        System.out.println("Request: " + data[0]);
-
-                        // Handle adding a new event
-                        if (data[0].equals("ADD_EVENT")
-                                && data.length == 7) {
-
-                            try {
-
-                                // Extract event information
-                                String name = data[1];
-                                String date = data[2];
-                                String time = data[3];
-                                String location = data[4];
-                                int seats = Integer.parseInt(data[5]);
-                                String adminName = data[6];
-
-                                // Save the event in the database
-                                EventFile.addEvent(name, date, time,
-                                        location, seats, adminName);
-
-                                // Send a success response
-                                out.println("SUCCESS");
-
-                            } catch (IOException | IllegalArgumentException e) {
-
-                                out.println("ERROR");
-                            }
-
-                        // Handle retrieving all events
-                        } else if (data[0].equals("GET_EVENTS")) {
-
-                            try {
-
-                                // Retrieve events from the database
-                                List<Event> events = EventFile.getAllEvents();
-
-                                String response = "";
-
-                                // Convert each event into text
-                                for (Event event : events) {
-
-                                    response += eventToString(event) + ";";
-                                }
-
-                                // Send all events to the client
-                                out.println(response);
-
-                            } catch (IOException e) {
-
-                                out.println("ERROR");
-                            }
-
-                        // Handle retrieving a specific event
-                        } else if (data[0].equals("GET_EVENT")
-                                && data.length == 2) {
-
-                            try {
-
-                                // Extract the event ID
-                                long id = Long.parseLong(data[1]);
-
-                                // Retrieve the event from the database
-                                Event event = EventFile.getEvent(id);
-
-                                // Check whether the event exists
-                                if (event != null) {
-
-                                    out.println(eventToString(event));
-
-                                } else {
-
-                                    out.println("NOT_FOUND");
-                                }
-
-                            } catch (IOException | IllegalArgumentException e) {
-
-                                out.println("ERROR");
-                            }
-
-                        // Handle event registration
-                        } else if (data[0].equals("REGISTER_EVENT")
-                                && data.length == 4) {
-
-                            try {
-
-                                // Extract registration information
-                                long eventId = Long.parseLong(data[1]);
-                                String studentId = data[2];
-                                String password = data[3];
-
-                                // Authenticate the student account
-                                Account student = AccountFile.authenticate(
-                                        studentId, password);
-
-                                // Check whether the account is valid
-                                if (student == null || student.isAdmin()) {
-
-                                    out.println("INVALID_ACCOUNT");
-
-                                } else {
-
-                                    // Retrieve the selected event
-                                    Event event = EventFile.getEvent(eventId);
-
-                                    // Check whether the event exists
-                                    if (event == null) {
-
-                                        out.println("NOT_FOUND");
-
-                                    // Reserve a seat in the database
-                                    } else if (!EventFile.reserveSeat(eventId)) {
-
-                                        // No available seats
-                                        out.println("NO_SEATS");
-
-                                    } else {
-
-                                        try {
-
-                                            // Retrieve the updated event
-                                            Event updated =
-                                                    EventFile.getEvent(eventId);
-
-                                            if (updated == null) {
-
-                                                throw new IOException(
-                                                        "Event not found");
-                                            }
-
-                                            // IO Streams: create the confirmation file
-                                            ConfirmationFile.createConfirmation(
-                                                    student, updated);
-
-                                            // Send a successful registration response
-                                            out.println("SUCCESS");
-
-                                        } catch (IOException e) {
-
-                                            // Restore the seat if confirmation fails
-                                            EventFile.restoreSeat(eventId);
-
-                                            out.println("ERROR");
-                                        }
-                                    }
-                                }
-
-                            } catch (IOException | IllegalArgumentException e) {
-
-                                // Handle registration errors
-                                out.println("ERROR");
-                            }
-
-                        // Handle login requests
-                        } else if (data[0].equals("LOGIN")
-                                && data.length == 3) {
-
-                            try {
-
-                                // Extract login information
-                                String id = data[1];
-                                String password = data[2];
-
-                                // Authenticate the account
-                                Account account = AccountFile.authenticate(
-                                        id, password);
-
-                                // Check whether the account is valid
-                                if (account == null) {
-
-                                    // Send login failure response
-                                    out.println("INVALID_ACCOUNT");
-
-                                } else {
-
-                                    // Send authenticated account information
-                                    out.println("SUCCESS|"
-                                            + account.getId() + "|"
-                                            + account.getRole() + "|"
-                                            + account.getName() + "|"
-                                            + account.getUniversityId());
-                                }
-
-                            } catch (IOException | IllegalArgumentException e) {
-
-                                // Handle account reading errors
-                                out.println("ERROR");
-                            }
-
-                        } else {
-
-                            // Handle unknown requests
-                            out.println("Invalid request");
-                        }
-                    }
-
-                } catch (IOException e) {
-
-                    // Handle client communication errors
-                    e.printStackTrace();
-                }
+                // Assign each client connection to a worker thread.
+                threadPool.execute(() -> handleClient(incoming));
             }
 
         } catch (IOException e) {
+            System.err.println("Server error: " + e.getMessage());
 
-            // Handle server socket errors
-            e.printStackTrace();
+        } finally {
+            threadPool.shutdown();
         }
     }
 
-    // Convert an Event object into text for network transmission
+    // Each worker thread handles one client request independently.
+    private static void handleClient(Socket incoming) {
+
+        try (Socket socket = incoming;
+             BufferedReader in = new BufferedReader(
+                     new InputStreamReader(
+                             socket.getInputStream(),
+                             StandardCharsets.UTF_8));
+             PrintWriter out = new PrintWriter(
+                     new OutputStreamWriter(
+                             socket.getOutputStream(),
+                             StandardCharsets.UTF_8), true)) {
+
+            String request = in.readLine();
+
+            if (request == null) {
+                return;
+            }
+
+            String[] data = request.split("\\|", -1);
+
+            // Display the request type without logging passwords.
+            System.out.println("Request: " + data[0]
+                    + " | Thread: " + Thread.currentThread().getName());
+
+            String response = processRequest(data);
+
+            // Send the response to the connected client.
+            out.println(response);
+
+        } catch (IOException e) {
+            System.err.println("Client communication error: "
+                    + e.getMessage());
+        }
+    }
+
+    // Process the request and return the appropriate response.
+    private static String processRequest(String[] data) {
+
+        try {
+
+            // ADD EVENT
+            if (data[0].equals("ADD_EVENT") && data.length == 7) {
+
+                String name = data[1];
+                String date = data[2];
+                String time = data[3];
+                String location = data[4];
+                int seats = Integer.parseInt(data[5]);
+                String adminName = data[6];
+
+                EventFile.addEvent(name, date, time,
+                        location, seats, adminName);
+
+                return "SUCCESS";
+            }
+
+            // GET ALL EVENTS
+            else if (data[0].equals("GET_EVENTS")) {
+
+                List<Event> events = EventFile.getAllEvents();
+
+                StringBuilder response = new StringBuilder();
+
+                for (Event event : events) {
+                    response.append(eventToString(event)).append(";");
+                }
+
+                return response.toString();
+            }
+
+            // GET A SPECIFIC EVENT
+            else if (data[0].equals("GET_EVENT")
+                    && data.length == 2) {
+
+                long id = Long.parseLong(data[1]);
+
+                Event event = EventFile.getEvent(id);
+
+                if (event != null) {
+                    return eventToString(event);
+                }
+
+                return "NOT_FOUND";
+            }
+
+            // REGISTER FOR AN EVENT
+            else if (data[0].equals("REGISTER_EVENT")
+                    && data.length == 4) {
+
+                long eventId = Long.parseLong(data[1]);
+                String studentId = data[2];
+                String password = data[3];
+
+                Account student = AccountFile.authenticate(
+                        studentId, password);
+
+                if (student == null || student.isAdmin()) {
+                    return "INVALID_ACCOUNT";
+                }
+
+                Event event = EventFile.getEvent(eventId);
+
+                if (event == null) {
+                    return "NOT_FOUND";
+                }
+
+                // Reserve a seat using the synchronized database method.
+                if (!EventFile.reserveSeat(eventId)) {
+                    return "NO_SEATS";
+                }
+
+                try {
+
+                    Event updated = EventFile.getEvent(eventId);
+
+                    if (updated == null) {
+                        throw new IOException("Event not found");
+                    }
+
+                    // Append the registration confirmation safely.
+                    ConfirmationFile.createConfirmation(
+                            student, updated);
+
+                    return "SUCCESS";
+
+                } catch (IOException e) {
+
+                    // Restore the reserved seat if confirmation fails.
+                    EventFile.restoreSeat(eventId);
+
+                    return "ERROR";
+                }
+            }
+
+            // LOGIN
+            else if (data[0].equals("LOGIN")
+                    && data.length == 3) {
+
+                String id = data[1];
+                String password = data[2];
+
+                Account account = AccountFile.authenticate(
+                        id, password);
+
+                if (account == null) {
+                    return "INVALID_ACCOUNT";
+                }
+
+                return "SUCCESS|"
+                        + account.getId() + "|"
+                        + account.getRole() + "|"
+                        + account.getName() + "|"
+                        + account.getUniversityId();
+            }
+
+            // UNKNOWN REQUEST
+            else {
+                return "Invalid request";
+            }
+
+        } catch (IOException | IllegalArgumentException e) {
+
+            System.err.println("Request processing error: "
+                    + e.getMessage());
+
+            return "ERROR";
+        }
+    }
+
+    // Convert an Event object into text for network transmission.
     private static String eventToString(Event event) {
 
         return event.getId() + "|"
